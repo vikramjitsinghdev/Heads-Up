@@ -145,6 +145,18 @@ def at(s):
     ("Oct 22nd", "2026-10-20T11:30:00-03:00", date(2026, 10, 22)),
     ("Thursday, October 22nd", "2026-10-20T11:30:00-03:00", date(2026, 10, 22)),
     ("October 22, 2026", "2026-10-20T11:30:00-03:00", date(2026, 10, 22)),
+    # How family actually text
+    ("tomorow", "2026-10-21T22:48:00-03:00", date(2026, 10, 22)),
+    ("tommorow", "2026-10-21T22:48:00-03:00", date(2026, 10, 22)),
+    ("2morrow", "2026-10-21T22:48:00-03:00", date(2026, 10, 22)),
+    ("tmw", "2026-10-21T22:48:00-03:00", date(2026, 10, 22)),
+    ("tomorrow afternoon", "2026-10-21T19:00:00-03:00", date(2026, 10, 22)),
+    ("tonite", "2026-10-22T09:00:00-03:00", date(2026, 10, 22)),
+    ("Thrusday", "2026-10-19T12:00:00-03:00", date(2026, 10, 22)),
+    ("frday", "2026-10-19T12:00:00-03:00", date(2026, 10, 23)),
+    ("thur", "2026-10-19T12:00:00-03:00", date(2026, 10, 22)),
+    ("10/23", "2026-10-20T11:00:00-03:00", date(2026, 10, 23)),
+    ("Fri 10/23", "2026-10-20T11:00:00-03:00", date(2026, 10, 23)),
 ])
 def test_dates_resolve(phrase, sent, want):
     assert dates.resolve(phrase, at(sent)) == want
@@ -161,6 +173,11 @@ def test_dates_resolve(phrase, sent, want):
     ("Oct 32", "2026-10-19T20:00:00-03:00"),
     ("2026-02-30", "2026-10-19T20:00:00-03:00"),
     ("Oct 22 2019", "2026-10-19T20:00:00-03:00"),  # a year that isn't this one or next: ask
+    ("tomorow", "2026-10-22T00:30:00-03:00"),      # a typo doesn't skip the midnight rule
+    ("munday", "2026-10-19T20:00:00-03:00"),       # Monday or Sunday? equally close: ask
+    ("10/11", "2026-10-19T20:00:00-03:00"),        # October 11 or November 10: ask
+    ("Thu 10/23", "2026-10-19T20:00:00-03:00"),    # Oct 23 is a Friday: weekday and date disagree
+    ("Thursday Oct 23", "2026-10-19T20:00:00-03:00"),
 ])
 def test_dates_unclear(phrase, sent):
     with pytest.raises(dates.UnclearDate):

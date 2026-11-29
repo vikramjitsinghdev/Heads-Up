@@ -7,7 +7,7 @@ tap_link, receive, pause/resume). Every rule lives in the backend.
 
 Layout: one top bar (clock, Next event, Run to 4 PM, reset, Gloria's on/off switch,
 Demo setup) and three tabs: Demo (calendar + what happened | Gloria's phone),
-Without Heads-Up and consent, and Try it (send a text + the 22-text results).
+Without Heads-Up and consent, and Try it (send a text + the test-set results).
 
 Accessibility: Atkinson Hyperlegible (made for low-vision readers), 24 px text
 and 64 px buttons in Gloria's phone panel, every colour pair at 7:1 or better,
@@ -517,7 +517,7 @@ with why_tab:
                     f"<p><strong>What family learn</strong></p><p>{esc(consent['share_with_family'])}</p>",
                     unsafe_allow_html=True)
 
-# ---- try it: send a text, and the 22-text results -----------------------------------------------
+# ---- try it: send a text, and the test-set results -----------------------------------------------
 with try_tab:
     form_col, result_col = st.columns([3, 2], gap="large")
     with form_col:
@@ -543,8 +543,9 @@ with try_tab:
                     st.code("\n".join(sent["log"]), language=None)
 
     st.divider()
-    st.subheader("22 test texts, read by the real AI")
     path = ROOT / "results" / "llm_eval.json"
+    st.subheader(f"{json.loads(path.read_text(encoding='utf-8'))['summary']['cases'] if path.exists() else 'The'} "
+                 "test texts, read by the real AI")
     if not path.exists():
         st.markdown('<p>No results yet. Run <code>python scripts/eval_llm.py</code> and reload.</p>',
                     unsafe_allow_html=True)

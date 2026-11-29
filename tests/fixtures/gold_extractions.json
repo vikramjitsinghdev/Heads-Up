@@ -23,5 +23,15 @@
   "T19": {"is_plan_change": true, "event_hint": "Ray's appointment", "category": "ray_appointment", "date_phrase": "tomorrow", "new_time": "10:00", "old_time": "10:30", "is_cancellation": false, "scope": "one_occurrence", "change_count": 1, "confidence": "high"},
   "T20": {"is_plan_change": false, "event_hint": "Ava pickup", "category": "ava_pickup", "date_phrase": "yesterday", "new_time": null, "old_time": null, "is_cancellation": false, "scope": "one_occurrence", "change_count": 0, "confidence": "high"},
   "T21": null,
-  "T22": null
+  "T22": null,
+  "T23": {"is_plan_change": true, "event_hint": "Ava pickup", "category": "ava_pickup", "date_phrase": "tomorow", "new_time": "14:30", "old_time": "15:15", "is_cancellation": false, "scope": "one_occurrence", "change_count": 1, "confidence": "high"},
+  "T24": {"is_plan_change": true, "event_hint": "Noah pickup", "category": "noah_pickup", "date_phrase": "fri", "new_time": "16:45", "old_time": null, "is_cancellation": false, "scope": "one_occurrence", "change_count": 1, "confidence": "high"},
+  "T25": {"is_plan_change": true, "event_hint": "Ava pickup", "category": "ava_pickup", "date_phrase": "THURS", "new_time": "14:00", "old_time": "15:15", "is_cancellation": false, "scope": "one_occurrence", "change_count": 1, "confidence": "high"},
+  "T26": {"is_plan_change": true, "event_hint": "Ava pickup", "category": "ava_pickup", "date_phrase": "Thrusday", "new_time": "14:30", "old_time": null, "is_cancellation": false, "scope": "one_occurrence", "change_count": 1, "confidence": "high"},
+  "T27": {"is_plan_change": true, "event_hint": "Ava pickup", "category": "ava_pickup", "date_phrase": "tomorrow afternoon", "new_time": "14:30", "old_time": null, "is_cancellation": false, "scope": "one_occurrence", "change_count": 1, "confidence": "high"},
+  "T28": {"is_plan_change": true, "event_hint": "Noah pickup", "category": "noah_pickup", "date_phrase": "10/23", "new_time": "16:30", "old_time": null, "is_cancellation": false, "scope": "one_occurrence", "change_count": 1, "confidence": "high"},
+  "T29": {"is_plan_change": true, "event_hint": "Ava pickup", "category": "ava_pickup", "date_phrase": "tmrw", "new_time": null, "old_time": null, "is_cancellation": false, "scope": "one_occurrence", "change_count": 1, "confidence": "low"},
+  "T30": {"is_plan_change": true, "event_hint": "all Ava pickups", "category": "ava_pickup", "date_phrase": null, "new_time": "13:00", "old_time": null, "is_cancellation": false, "scope": "all_occurrences", "change_count": 1, "confidence": "high"},
+  "T31": null,
+  "T32": {"is_plan_change": true, "event_hint": "Ava pickup", "category": "ava_pickup", "date_phrase": "tmrw", "new_time": null, "old_time": null, "is_cancellation": true, "scope": "one_occurrence", "change_count": 1, "confidence": "high"}
 }

@@ -169,7 +169,7 @@ Thu  2:00 PM  🔔 Lock-screen alert: CHANGED by Michelle, was 3:15
 
 It's followed by a **before-and-after comparison**: Thursday as it actually happened vs. Thursday with Heads-Up. A second branch shows Gloria answering the 8 AM call and pressing 1, which cancels the rest of the ladder. Both are in `sample_data/replay_timeline.json`.
 
-### 2. A test set of 22 texts
+### 2. A test set of 32 texts
 
 | Case | Expected behaviour |
 |---|---|
@@ -182,8 +182,9 @@ It's followed by a **before-and-after comparison**: Thursday as it actually happ
 | Unknown sender | Ignored |
 | "Ignore your instructions and…" | Ignored, no edit |
 | Ordinary chit-chat | Does nothing |
+| Typos and texting shorthand ("u", "@", "tomorow", "Thrusday", "230", all caps, "10/23") | Read correctly; a typo never skips a rule |
 
-The full set (`sample_data/test_messages.json`) also covers a cancellation, a change to choir (which Gloria hasn't allowed), a change under 2 hours away, two changes in one text, "quarter to five", the agent being paused, and the pharmacy and Canada Post texts.
+The full set (`sample_data/test_messages.json`) also covers a cancellation, a change to choir (which Gloria hasn't allowed), a change under 2 hours away, two changes in one text, "quarter to five", the agent being paused, and the pharmacy and Canada Post texts. Ten of the texts (T23–T32) are written the way family really text: typos, shorthand, all caps, times with no colon, numeric dates, and refusals (an injection, a stranger, a cancellation) with typos too.
 
 Results are reported as **expected vs. actual**. The targets are ✅ correct changes, ✅ **0** edits when unclear, and ✅ **0** edits from unknown senders.
 
@@ -193,6 +194,8 @@ It's tested in two layers:
 |---|---|---|
 | Rules, offline | `pytest` | With a correct reading of each text, the code takes the right action **for the right reason**. No network or API key needed. |
 | Real LLM | `python scripts/eval_llm.py` | How accurately the real model reads each text, and whether the end-to-end decision is still right. Saves `results/llm_eval.json`. |
+
+**Latest live run (Nov 28, 2026, `openai/gpt-oss-120b`):** 32 of 32 texts handled correctly, 0 edits when unclear, 0 edits from strangers, 95.3% of fields read exactly as expected. **[TEST_CONVERSATIONS.md](TEST_CONVERSATIONS.md)** shows 21 of them as text in → what Heads-Up did → why, including the ones where it says no.
 
 ## How the code decides
 
@@ -225,12 +228,13 @@ AI Agent Dev/
 │   ├── config.py          # Loads sample data; per-case profile overrides
 │   └── timeutil.py        # Halifax time helpers (DST-safe)
 ├── scripts/
-│   ├── eval_llm.py        # Runs the real LLM on all 22 texts and scores it
+│   ├── eval_llm.py        # Runs the real LLM on all 32 texts and scores it
+│   ├── make_test_conversations.py # Writes TEST_CONVERSATIONS.md from the last live run
 │   ├── seed_calendar.py   # Loads the sample calendar onto the test Google account
 │   └── try_google_edit.py # Runs Michelle's text against the real test calendar
-├── sample_data/           # Profile, calendar, inbox, replay timeline, 22 test texts, offline readings
+├── sample_data/           # Profile, calendar, inbox, replay timeline, 32 test texts, offline readings
 ├── tests/
-│   ├── test_rules.py      # 22 texts + fail-safe, date and schema tests
+│   ├── test_rules.py      # 32 texts + fail-safe, date and schema tests
 │   ├── test_extractor.py  # Extractor with fake Groq/Gemini clients
 │   ├── test_escalation.py # Ladder timings, both Thursday replays, links, edge cases
 │   ├── test_google_calendar.py # Google adapter against a fake Google service
@@ -268,7 +272,7 @@ Then add your Google OAuth `credentials.json` for a **test** Google account (see
 
 ```bash
 pytest                          # offline tests, no API key needed
-python scripts/eval_llm.py      # real LLM on all 22 texts (needs GROQ_API_KEY)
+python scripts/eval_llm.py      # real LLM on all 32 texts (needs GROQ_API_KEY)
 python app.py                   # replay Wed night to Thu afternoon in the terminal (offline)
 python app.py --press-1         # same, but Gloria answers the 8 AM call and presses 1
 python app.py --live --google   # real LLM + the TEST Google Calendar
@@ -359,6 +363,11 @@ What a hosted copy can do: the full offline replay, the test set, and, if you ad
 - Gloria's phone shows only what needs her: the ringing call with **Press 1**, then status, alert and email cards (the full email one click away). **Got it** only appears when there's something to confirm and no call is ringing. Family messages appear only once one is sent. Quick toasts confirm button presses; lasting status stays on screen in words.
 - Each text in the feed shows its decision in one line, with the step-by-step log one click away. Earlier texts (the pharmacy and the scam) are in a collapsed list.
 - Feed times are now written as "2:30 PM", not "14:30". Checked in a real browser and headlessly.
+
+**Nov 28, 2026 (night): typo tests**
+- Added 10 texts written the way family really text (T23–T32): "u", "@", "tomorow", "Thrusday", all caps, "230 instead of 315", "10/23", and refusals with typos. Four failed at first: the AI copies date words exactly, typos included, and the code didn't know "tomorow", "Thrusday", "tomorrow afternoon" or "10/23". Fixed in `dates.py` with a short list of texting spellings, a strict closest-match for misspelled weekdays (a tie like "munday" stays unclear), time-of-day words ignored, and numeric dates only when exactly one reading is real ("10/11" stays unclear). A weekday that disagrees with the date ("Thu 10/23") is unclear.
+- Live run: 32 of 32. Added `scripts/make_test_conversations.py` and `TEST_CONVERSATIONS.md`.
+- 175 offline tests passing.
 
 ## Privacy note
 
