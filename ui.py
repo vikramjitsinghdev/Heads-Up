@@ -301,7 +301,7 @@ st.markdown(
     f'<p class="next">{"Next: " + day_and_time(nxt) if nxt else "The replay is finished."}</p>',
     unsafe_allow_html=True)
 
-c_next, c_end, c_reset, c_switch, c_setup = st.columns([2, 1.4, 1, 1.4, 1.4], vertical_alignment="center")
+c_next, c_end, c_reset, c_switch, c_setup = st.columns([1.8, 1.3, 1, 1.7, 1.4], vertical_alignment="center")
 with c_next:
     st.button("Next event", key="nextbtn", type="primary", on_click=lambda: act(agent.step),
               disabled=nxt is None, width="stretch")
@@ -356,7 +356,9 @@ def gloria_phone() -> None:
     phone.markdown('<p class="who">Gloria\'s phone</p>', unsafe_allow_html=True)
     with phone:
         shown = False
-        if ringing and calls:
+        # Once she presses 1 the call is over, so the ringing screen goes away.
+        answered = change and change["status"] == "confirmed" and change["confirmed_at"] == snap["clock"]
+        if ringing and calls and not answered:
             st.markdown(f'<div class="ring" role="status" aria-live="assertive"><h3>Heads-Up is calling</h3>'
                         f'<p>{esc(calls[-1]["body"])}</p></div>', unsafe_allow_html=True)
             st.button("Press 1: I got it", type="primary", key="press1", width="stretch",
