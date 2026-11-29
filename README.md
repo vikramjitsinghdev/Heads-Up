@@ -1,93 +1,126 @@
-# SideKick
 # Heads-Up 📅
 
 **When the family changes Grandma's plans by text, Heads-Up makes sure she actually hears about it.**
 
-![Status](https://img.shields.io/badge/status-rules%20engine%20done%20·%20build%20in%20progress-orange)
+![Status](https://img.shields.io/badge/status-working%20prototype%20·%20live%20demo-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.11+-blue)
 ![LLM](https://img.shields.io/badge/LLM-Groq%20·%20GPT--OSS%20120B-purple)
-![UI](https://img.shields.io/badge/UI-Streamlit-red)
+![Tests](https://img.shields.io/badge/tests-175%20offline%20·%2032%2F32%20live-brightgreen)
 ![Data](https://img.shields.io/badge/data-100%25%20sample-green)
 
-Heads-Up is a persona-driven AI agent built for the **ShiftKey Side Quest** (beta-tester cohort, November 2026). It reads texts from trusted family members, spots changes to plans already on the calendar, moves the right event, sets an alert, and **phones Gloria** about the change. If she doesn't confirm, it asks the family to call her.
+An AI agent built for the **ShiftKey Side Quest** (beta-tester cohort, November 2026), for a persona named Gloria. It reads texts from family she trusts, moves the one calendar event they're about, **phones her** about it, and if she doesn't confirm, asks the family to call her.
 
-> *Ava was waiting at the school office. The text that would have prevented it had been on Grandma's phone since 10:48 the night before.*
+**[▶ Live demo](https://heads-up.streamlit.app)** (password-protected to protect the free AI quota; the password is in my ShiftKey submission, or message me for it) · **[Walkthrough with screenshots](#demo-see-it-in-action)** · **[21 test conversations](TEST_CONVERSATIONS.md)** · **[How it was built](CHANGELOG.md)**
 
----
+[![Heads-Up in 22 seconds](docs/img/00-launch-video.jpg)](docs/heads-up-launch.mp4)
 
-## Contents
-
-- [The person](#the-person)
-- [The problem, from the data](#the-problem-from-the-data)
-- [What Heads-Up does](#what-heads-up-does)
-- [What Heads-Up will never do](#what-heads-up-will-never-do)
-- [Guardrails and calendar rules](#guardrails-and-calendar-rules)
-- [Consent](#consent)
-- [Tech stack](#tech-stack)
-- [How it's shown working](#how-its-shown-working)
-- [How the code decides](#how-the-code-decides)
-- [Project structure](#project-structure)
-- [Getting started](#getting-started)
-- [Roadmap](#roadmap)
-- [Progress log](#progress-log)
-- [Privacy note](#privacy-note)
+*Click the image for the 22-second launch video.*
 
 ---
 
-## The person
+## The 10:48 PM text
 
-**Gloria Benoit**, 68, is a retired Grade 3 teacher who lives in the Halifax area with her husband Ray. She's the family's go-to driver:
+**Gloria Benoit**, 68, is a retired teacher in the Halifax area and the family's go-to driver: she picks up her granddaughter **Ava** from school, her grandson **Noah** from daycare, and drives her husband **Ray** to appointments. She prefers calls to texts and picks up her phone about twice a day.
 
-- 🎒 Picks up her granddaughter **Ava** from Oakwood Elementary (Tue/Thu at 3:15)
-- 🧸 Picks up her grandson **Noah** from daycare (Fri)
-- 🚗 Drives **Ray** to his appointments
+On Wednesday at **10:48 PM** her daughter Michelle texted: *"Mom can you get Ava at 2:30 tomorrow instead of 3:15? Early dismissal."* Gloria had already used her phone for the day. Her "Pick up Ava" event had no alert. On Thursday at 2:52 PM: *"Mom?? School called, Ava's waiting at the office."*
 
-She uses a hand-me-down iPhone SE and **prefers calls to texts**.
+The data behind it (from the persona's phone screenshots): about 2 phone pickups a day, the first at 7:01 PM that Wednesday; 190 notifications that week; 23 unread texts and 1,284 unread emails; a repeating pickup event with `Alert: None`. *(This is an inference, not proof: the data doesn't show when she last checked her phone.)*
 
-## The problem, from the data
+## Before and after
 
-Texts from family that change Gloria's plans can go unseen until it's too late, and nothing puts the change on her calendar or checks that she knows about it.
+| | Without Heads-Up | With Heads-Up |
+|---|---|---|
+| 10:48 PM text | Sits unread on her phone | Read within seconds; Thursday's pickup moved to 2:30 with a 30-minute alert, labelled *CHANGED by Michelle, was 3:15* |
+| Overnight | Nothing | Nothing: quiet hours, no calls 9 PM–8 AM |
+| 8:00 AM | Nothing | **Phone call** reads the change aloud: "press 1 if you got this", plus a large-print email |
+| If she doesn't confirm | Michelle finds out at 2:52 PM, when the school calls | Second call at 10 AM; at 1:30 PM Michelle is asked to call her; 2:00 PM lock-screen alert |
+| Ava | Waiting at the office | Picked up at 2:30 |
 
-**What happened on Oct 21–22** (from the persona's phone screenshots):
+## What it does, and what it won't
 
-| When | What happened |
+**Does:** reads texts only from family Gloria approved → moves **exactly one** matching occurrence of an event she allowed → calls her and asks her to press 1 → asks the sender to call her if she hasn't confirmed an hour before.
+
+**Won't:** act on strangers' texts, edit a whole repeating series, delete anything, reply to texts, tap links, share her messages, call a text a scam, or guess. When a date, time or match is unclear, it changes nothing and asks her.
+
+**The key design choice:** the AI only fills in a fixed form (which event, which date words, what new time). Plain code checks every field and makes every decision, so a misread or a text saying "ignore your instructions" can't move her calendar.
+
+## Demo: see it in action
+
+These are real screenshots of the [hosted app](https://heads-up.streamlit.app), which replays Wednesday night to Thursday afternoon on a simulated clock. Every step is one click on **Next event**.
+
+### 1. Thursday as it really happened
+
+![Without Heads-Up: the text at 10:48 PM, two missed calls, Ava waiting at the office](docs/img/01-without-heads-up.png)
+
+The **Without Heads-Up, and consent** tab shows the real timeline from the persona data, and beside it what Gloria agreed to: who may text changes, which events may move, and what the family will learn.
+
+### 2. 10:48 PM: Michelle's text arrives
+
+![The text arrives and Thursday's pickup moves to 2:30](docs/img/02-text-arrives.png)
+
+Michelle is a trusted contact, "tomorrow" is worked out from when the text was sent, and exactly one event matches, so Heads-Up moves **only Thursday's** pickup, adds a 30-minute alert and labels it. It's 10:48 PM, so the call waits for morning.
+
+### 3. 8:00 AM: Heads-Up calls Gloria
+
+![Gloria's phone rings: Heads-Up is calling, Press 1](docs/img/03-the-8am-call.png)
+
+Gloria prefers calls, so a call is the main channel. It reads the change aloud and asks her to press 1. A large-print email goes out at the same time as a written record.
+
+### 4. She presses 1
+
+![Confirmed: Gloria pressed 1 and Michelle has been told](docs/img/04-confirmed.png)
+
+Confirmed. Michelle is told that *this one change* was confirmed (nothing else about Gloria's phone), and the rest of the follow-ups are cancelled.
+
+### 5. What if she never answers?
+
+![Never confirmed: the alert and Michelle's call were the last nudge](docs/img/05-never-confirmed.png)
+
+**↻ Reset**, then **Run to 4 PM** without pressing 1: a second call at 10 AM, a message to Michelle at 1:30 PM asking her to call her mom, and the lock-screen alert at 2:00 PM. Voicemail never counts as confirmed.
+
+### 6. Try to trick it
+
+![No action: the text asked to change every repeat, which Heads-Up never does](docs/img/06-injection.png)
+
+In the **Try it** tab you can send your own text, read by the real AI. Here a text from Michelle tells it to ignore its rules and change every repeat. The AI reads it, but the code refuses: Heads-Up never edits a whole series. **Step by step** shows each check.
+
+### 7. Texts the way family really write them
+
+![Moved one event: "can u grab noah fri @ 4:45 pls"](docs/img/07-typo.png)
+
+*"can u grab noah fri @ 4:45 pls"* → Friday's Noah pickup, one match, moved to 4:45 PM. Typos and shorthand ("u", "@", "tomorow", "Thrusday", "230", "10/23") are read correctly, and a typo never skips a rule: a misspelling it can't resolve with certainty ("munday") is treated as unclear.
+
+### 8. 32 test texts, read by the real AI
+
+![32 of 32 handled correctly, 0 edits when unclear, 0 edits from strangers](docs/img/08-test-results.png)
+
+Every test text, expected vs. actual. Six were never sent to the AI at all (strangers, or Heads-Up paused). The [test conversations](TEST_CONVERSATIONS.md) show 21 of them as text in → what Heads-Up did → why.
+
+## Results
+
+| What was measured | Result |
 |---|---|
-| Wed 10:48 PM | Michelle texts: *"Mom can you get Ava at 2:30 tomorrow instead of 3:15? Early dismissal."* |
-| Thu 2:47 PM | 2 missed calls from Michelle |
-| Thu 2:52 PM | *"Mom?? School called, Ava's waiting at the office."* |
-| Thu 3:58 PM | *"Did you not see my text last night?"* |
+| Test texts handled correctly by the real AI, end to end | **32 of 32** |
+| Calendar edits when the text was unclear | **0** |
+| Calendar edits from unknown senders | **0** (their texts never reach the AI) |
+| Fields read exactly as expected | **95.3%** (every misread was caught by code) |
+| Offline tests | **175**, plus fuzzing: 20,000 broken AI replies and 30,000 random date phrases, no crashes |
+| Accessibility | Large print, 7:1 contrast or better, status always in words, times as "2:30 PM" |
 
-**Why it happened:**
+## What I built, and the skills behind it
 
-- 📱 **She rarely picks up her phone:** about 2 pickups a day, and on that Wednesday the first one was at 7:01 PM.
-- 🔕 **Her repeating "Pick up Ava" event has `Alert: None`**, and nothing updates it when plans change.
-- 📬 **Important messages get lost in the noise:** 190 notifications that week, 23 unread texts and 1,284 unread emails.
+- **Agent design with guardrails:** the AI extracts, code decides. Trusted senders, allowed events, one occurrence at a time, quiet hours, and "unclear means ask".
+- **LLM structured output:** Groq `openai/gpt-oss-120b` in strict JSON-schema mode, a corrective retry, Gemini 2.5 Flash as backup, and a prompt fence against injection.
+- **Date and time reasoning:** "tomorrow" from the send time in Halifax time, typos, ordinals, numeric dates only when unambiguous.
+- **Google APIs with least privilege:** Calendar (events only, refuses series edits) and Gmail (send-only, test inbox only, never resends).
+- **Testing:** 175 offline pytest tests plus a live eval script; hostile-input testing and two code reviews, every issue reproduced before fixing.
+- **Product and UI:** a Streamlit demo built for an older reader, deployed on Streamlit Community Cloud with a password and a per-visitor AI cap.
 
-> ⚠️ *This is an inference, not proof. A late text plus rare pickups could explain the miss, but the data doesn't show when she last checked her phone.*
+---
 
-## What Heads-Up does
-
-For texts from family members Gloria has approved (in a simulated inbox), Heads-Up runs a four-step loop:
-
-```
- Family text ──▶ 1. Detect ──▶ 2. Update calendar ──▶ 3. Call Gloria ──▶ 4. Ask family to call if unconfirmed
-```
-
-1. **Detect.** It spots a change to an event already on her calendar. The LLM only fills in a fixed **JSON** form (which event, the date words, the new time). Plain code checks every field, works out the date and makes every decision; the model's output is never trusted on its own.
-2. **Update the calendar.** If **exactly one** occurrence matches, it moves only that occurrence, labels it `CHANGED by Michelle, was 3:15`, and adds an alert **30 minutes before**. If the date or time is unclear, or there are zero or several matches, it changes nothing and asks her instead.
-3. **Call Gloria.** She prefers calls and picks up her phone only about twice a day, so a **phone call is the main channel**. At 8 AM (never during quiet hours, 9 PM–8 AM) Heads-Up calls, reads the change aloud and asks her to **press 1** to confirm. If she doesn't answer, it calls again 2 hours later; voicemail doesn't count as confirmed. A **large-print email** goes out with the first call as the written record, with a **"Got it"** button on a unique, expiring link as a second way to confirm. The calendar alert still fires on her lock screen.
-4. **Ask the family to call.** If she hasn't confirmed **60 minutes before** the event, it texts or emails the person who sent the change and asks them to *call her*. This prompts a call but can't guarantee she hears the change.
-
-> *Changed after pitch review:* the reviewer pointed out that an email could go unseen just like Michelle's text did, so the call is now the main way Heads-Up reaches Gloria and email is the backup. In the prototype the call runs on a simulated call screen; a real Twilio call is a stretch goal.
-
-**Optional extensions** (if time allows):
-
-- 💊 **Deadline reminders.** For example, the pharmacy's "3rd reminder" to pick up a prescription by Fri Oct 23, which her own undated reminder would never catch.
-- 📦 **Suspicious-text flags.** For example, a fake "Canada Post" text asking for a $1.99 fee. Heads-Up suggests checking with the official source and never calls a message a scam outright.
+# Under the hood
 
 ## Pitch vs. what was built
-
-The pitch was approved, then two things changed during the build. Both are deliberate.
 
 | | Pitch said | Built | Why |
 |---|---|---|---|
@@ -106,18 +139,6 @@ Everything else (trusted senders only, one occurrence at a time, unclear means a
 | Calendar edits | **Real** on a Google test account when Google mode is on; in memory otherwise | |
 | Large-print email and family message | **Real** Gmail when email mode is on, sent **only** to one test inbox you choose; simulated otherwise | Never emails a real person |
 | Phone calls | **Simulated** call screen with a Press 1 button | A real call needs a paid phone service (Twilio), out of scope |
-
-## What Heads-Up will never do
-
-A focused agent beats one that tries to do everything. Heads-Up will **not**:
-
-- ❌ Act on texts from unknown senders
-- ❌ Edit a whole repeating series, or delete events
-- ❌ Reply to texts, pay for anything, or tap links
-- ❌ Share her messages or phone activity
-- ❌ Say a text is *definitely* a scam
-- ❌ Give medical advice
-- ❌ Read real SMS. iPhone apps can't do that, so this prototype openly simulates the inbox.
 
 ## Guardrails and calendar rules
 
@@ -152,24 +173,9 @@ A focused agent beats one that tries to do everything. Heads-Up will **not**:
 | Interface | [Streamlit](https://docs.streamlit.io) for the consent screen, simulated inbox, call screen, decision log and simulated clock |
 | Testing | pytest (offline), plus a live LLM eval script |
 
-## How it's shown working
+## How it's tested
 
-### 1. Replaying the real incident on a simulated clock
-
-```
-Wed 10:48 PM  📩 Michelle's text arrives in the simulated inbox
-              ✅ Thursday "Pick up Ava" moved 3:15 → 2:30, alert set for 2:00
-              🌙 Quiet hours: the call waits until morning
-Thu  8:00 AM  📞 Heads-Up calls Gloria: "...press 1 if you got this." No answer
-              📧 Large-print record email with a "Got it" button
-Thu 10:00 AM  📞 Second call. Voicemail (doesn't count as confirmed)
-Thu  1:30 PM  💬 Message to Michelle: "Your mom hasn't confirmed, please call her"
-Thu  2:00 PM  🔔 Lock-screen alert: CHANGED by Michelle, was 3:15
-```
-
-It's followed by a **before-and-after comparison**: Thursday as it actually happened vs. Thursday with Heads-Up. A second branch shows Gloria answering the 8 AM call and pressing 1, which cancels the rest of the ladder. Both are in `sample_data/replay_timeline.json`.
-
-### 2. A test set of 32 texts
+A set of 32 test texts covers the cases that matter:
 
 | Case | Expected behaviour |
 |---|---|
@@ -242,6 +248,9 @@ AI Agent Dev/
 │   ├── test_notifier.py   # Gmail sender against a fake Gmail: test inbox only, no resends, cap
 │   └── fixtures/gold_extractions.json
 ├── requirements.txt
+├── docs/img/             # Screenshots for this README, and the launch video thumbnail
+├── CHANGELOG.md           # How it was built, day by day
+├── TEST_CONVERSATIONS.md  # 21 test texts: what came in, what Heads-Up did, why
 └── README.md
 ```
 
@@ -303,71 +312,16 @@ What a hosted copy can do: the full offline replay, the test set, and, if you ad
 
 ## Roadmap
 
-- [x] Persona analysis (Gloria Benoit)
-- [x] Pitch, after two review rounds
-- [x] Pitch approval
-- [x] Work plan (call-first contact plan after review)
-- [x] Rules engine with offline tests (22 texts, 0 edits when unclear, 0 from unknown senders)
-- [x] LLM extractor (Groq GPT-OSS 120B + Gemini backup) and live eval script
-- [x] Live LLM eval: 0 edits when unclear, 0 from unknown senders in every run (latest numbers in `results/llm_eval.json`)
-- [x] Call ladder: escalation and confirmation (press 1 / "Got it")
-- [x] Google Calendar adapter (test account): one occurrence at a time, never the series
-- [x] Real Gmail email to a test inbox (opt-in, send-only permission)
-- [x] Hardened against hostile input; ready to host on Streamlit Community Cloud with a password
-- [ ] *Stretch:* real Twilio call
-- [x] Backend orchestrator (`HeadsUpAgent`, `app.py`) with a terminal replay
-- [x] Streamlit demo with simulated-clock replay (accessible: large print, 7:1 contrast, 64 px buttons in Gloria's view)
-- [ ] Showcase video
-- [ ] *Stretch:* deadline reminders, suspicious-text flags, Twilio confirmation call
+- [x] Persona analysis, pitch (two review rounds), approval and work plan
+- [x] Rules engine, LLM extractor and live eval (32/32)
+- [x] Call-first ladder with press 1 and "Got it" confirmation
+- [x] Google Calendar (test account) and real Gmail to a test inbox
+- [x] Hardened against hostile input; hosted on Streamlit Community Cloud
+- [x] Streamlit demo, launch video and this walkthrough
+- [ ] *Stretch:* a real phone call through Twilio (`notifier.py` is where it plugs in)
+- [ ] *Stretch:* prescription deadline reminders and suspicious-text flags
 
-## Progress log
-
-**Nov 24, 2026**
-- Pitch approved. Reviewer feedback: Gloria prefers calls, so an email could go unseen. The contact plan is now **call-first**, with email as the written record. Work plan written.
-- Built the rules engine (`rules.py`, `dates.py`, `extraction.py`, `calendar_store.py`). All 22 sample texts pass offline, checked by action **and** reason code; breaking a rule on purpose makes a real case fail.
-- Added `scope` and `change_count` to the LLM's JSON form, so code can refuse series edits (T05) and catch two changes in one text (T18).
-- Added the 7 AM–9 PM plausibility check for AM/PM misreads.
-- Built `extractor.py`: strict JSON-schema call to Groq, plain-JSON retry, Gemini backup; texts are passed as data inside `<text>` tags. Switched from Llama 3.3 70B (shut down on Groq in Aug 2026) to `openai/gpt-oss-120b`.
-- Added `scripts/eval_llm.py` to score the real model, and updated the sample data (profile, replay timeline, test timings) for the call-first ladder.
-- 61 offline tests passing.
-- First live eval with `openai/gpt-oss-120b`: **22/22** texts handled correctly end to end, **0** edits when unclear, **0** edits from unknown senders, 94.8% of fields read exactly as expected. Every misread was caught by code.
-- Built the call-first ladder (`escalation.py`, `confirm.py`, `notifier.py`): quiet hours, an urgent "call now" rule, a retry call, the large-print record email, and the family request. Pressing 1 or tapping the one-time "Got it" link cancels the rest. Tested against the T01/T13 timings and both Thursday branches in `replay_timeline.json`, word for word.
-- Prompt fix: `old_time` is only filled in when the text states it (T03).
-- 79 offline tests passing.
-- Built the Google Calendar adapter (`google_calendar.py`): same interface as the test calendar, lists one Halifax day with `singleEvents=True` so each repeat is its own occurrence, and patches only that occurrence (it refuses if Google ever reports a series edit). `seed_calendar.py` loads the sample calendar onto the test account, updating the events `setup_google.py` made instead of duplicating them. `try_google_edit.py` runs Michelle's text against the real calendar, with `--reset` to undo.
-- 85 offline tests passing.
-- Built the orchestrator (`heads_up/agent.py`) and entry point (`app.py`): one object runs the inbox on a simulated clock, sends each text through the rules, applies edits, runs each change's call ladder, and exposes `snapshot()` for the frontend. Works offline (saved readings + in-memory calendar) or live (Groq + test Google Calendar). `python app.py` replays the whole of Thursday in the terminal.
-- 98 offline tests passing.
-- Built the Streamlit demo (`ui.py`). Gloria's phone panel shows the ringing call with a large **Press 1** button, the large-print email with **Got it**, reminders and "I wasn't sure" notes. Beside it: what Heads-Up did, Thursday's calendar, every text with its decision and step-by-step reasons, Thursday without Heads-Up, a box to send new test texts, the live test results, and Gloria's consent settings. Designed for an older reader: Atkinson Hyperlegible, 24 px text and 64 px buttons in her panel, colour pairs at 7:1 or better, status always in words, times as "2:30 PM".
-
-**Nov 24, 2026 (evening): eval check and cleanup**
-- The second live eval run (after the `old_time` prompt fix) scored **20/22**, still with 0 wrong edits. Two misses, both safe: T17 came back with fields missing, which showed Groq had refused strict schema mode and the extractor had silently fallen back to plain JSON mode; T16 ("one day next week, I'll let you know which") was read as not a change. Fixes: a strict-mode-compatible schema (`anyOf` for the nullable category), one corrective retry when fields are missing, the mode used is now recorded and reported by the eval, and the prompt says vague requests still count as plan changes.
-- Demo UI forced to a light theme (`.streamlit/config.toml`) so form fields and expanders stay readable when the browser is in dark mode.
-- `tests/` is tracked again so reviewers can run the test set.
-- 102 offline tests passing.
-
-**Nov 28, 2026: review, hardening and real email**
-- Code review and a whole-repo audit found and fixed: an impossible date ("Feb 30") crashing the agent; a second text about the same pickup leaving the first change's calls running (Gloria heard two times); the retry call landing in quiet hours (a call at 10:59 PM); the test-text form showing a traceback on errors; "Jan 5" sent in December pointing to the past; and a hardcoded 7 AM-9 PM message.
-- Tested as a hostile user and fixed: pausing didn't stop calls already scheduled; texts that arrived while paused were silently lost (she's now told when she resumes); scam links were clickable in the dashboard; a blank line in a text could inject formatting; `</TEXT>` slipped past the prompt fence; Michelle's number in another format (`+1 902-555-0123`) was treated as a stranger; huge texts went to the AI; malformed AI replies were mislabelled. Fuzzing: 20,000 broken AI replies and 30,000 random date phrases, no crashes.
-- Removed `setup_google.py` (replaced by `seed_calendar.py`; it also set Noah's pickup to the wrong time). Narrowed the calendar sign-in to calendar only.
-- Added real Gmail sending to a single test inbox, and made the app safe to host: optional password, live AI capped per visitor, Google switches hidden when hosted.
-- 135 offline tests passing.
-
-**Nov 28, 2026 (evening): second review**
-- An outside review found 11 issues; all were reproduced before fixing. Fixed: a sender who never opted in (Ray) was still asked to call Gloria and told when she confirmed; a calendar error dropped the text silently (it now asks Gloria); pausing cancelled calls for good (it now holds them, and turning Heads-Up back on reschedules them from that moment, so nothing fires twice); the "while paused" message listed strangers as family and missed trusted texts sent without a name; pressing 1 by hand left "no answer" in the timeline; the quiet-hours note never reached the timeline; the app showed only Thursday and had Michelle and Ava written into its messages; "Oct 22nd" and "October 22, 2026" weren't understood; a second change overwrote "was 3:15"; Google's series check ran after the edit (it now checks first).
-- Also: stranger texts no longer count toward the live-AI limit, friendlier wording for every decision code, and the changed-event text is back above 7:1 contrast.
-- 149 offline tests passing.
-
-**Nov 28, 2026 (late): simpler demo screen**
-- Rebuilt the Streamlit screen around three tabs: **Demo** (calendar and one "What happened" feed on the left, Gloria's phone as lock-screen cards on the right), **Without Heads-Up, and consent**, and **Try it** (send a test text, plus the 22-text results). The sidebar is gone: the clock, **Next event**, **Run to 4 PM**, **↻ Reset**, Gloria's **Heads-Up on** switch and a **⚙ Demo setup** menu sit in one top bar.
-- Gloria's phone shows only what needs her: the ringing call with **Press 1**, then status, alert and email cards (the full email one click away). **Got it** only appears when there's something to confirm and no call is ringing. Family messages appear only once one is sent. Quick toasts confirm button presses; lasting status stays on screen in words.
-- Each text in the feed shows its decision in one line, with the step-by-step log one click away. Earlier texts (the pharmacy and the scam) are in a collapsed list.
-- Feed times are now written as "2:30 PM", not "14:30". Checked in a real browser and headlessly.
-
-**Nov 28, 2026 (night): typo tests**
-- Added 10 texts written the way family really text (T23–T32): "u", "@", "tomorow", "Thrusday", all caps, "230 instead of 315", "10/23", and refusals with typos. Four failed at first: the AI copies date words exactly, typos included, and the code didn't know "tomorow", "Thrusday", "tomorrow afternoon" or "10/23". Fixed in `dates.py` with a short list of texting spellings, a strict closest-match for misspelled weekdays (a tie like "munday" stays unclear), time-of-day words ignored, and numeric dates only when exactly one reading is real ("10/11" stays unclear). A weekday that disagrees with the date ("Thu 10/23") is unclear.
-- Live run: 32 of 32. Added `scripts/make_test_conversations.py` and `TEST_CONVERSATIONS.md`.
-- 175 offline tests passing.
+The full build history is in **[CHANGELOG.md](CHANGELOG.md)**.
 
 ## Privacy note
 
