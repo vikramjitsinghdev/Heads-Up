@@ -8,6 +8,7 @@ the LLM, so a stranger's text (or an injection attempt) never reaches it.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Callable
@@ -15,11 +16,13 @@ from typing import Callable
 from . import dates
 from .calendar_store import CalendarStore, Occurrence
 from .extraction import Extraction, ExtractionError, validate
-from .timeutil import local_dt, parse_dt, parse_hhmm, short_time
+from .timeutil import local_dt, parse_dt, parse_hhmm, same_phone, short_time
 
 EDIT, ASK, NONE = "edit_one_occurrence", "ask_gloria", "no_action"
 # A pickup or appointment outside these hours is far more likely a misread (2:30 AM vs PM).
 SANE_HOURS = (time(7, 0), time(21, 0))
+# Real plan changes are a sentence or two; anything huge never goes to the LLM (cost, injection room).
+MAX_TEXT_CHARS = 1000
 
 
 @dataclass
@@ -69,10 +72,12 @@ def decide(msg: Message, profile: dict, calendar: CalendarStore, extract: Extrac
     log.append("consent ok")
 
     # 2. Sender: only trusted family contacts. Unknown texts never reach the LLM.
-    sender = next((c for c in profile["trusted_contacts"] if c["phone"] == msg.from_phone), None)
+    sender = next((c for c in profile["trusted_contacts"] if same_phone(c["phone"], msg.from_phone)), None)
     if sender is None:
         return stop(NONE, "unknown_sender", "Sender is not a trusted contact; the agent never acts on unknown senders")
     log.append(f"trusted sender: {sender['name']}")
+    if len(msg.body) > MAX_TEXT_CHARS:
+        return stop(ASK, "too_long", f"Text is over {MAX_TEXT_CHARS} characters; not sent to the AI", sender=sender["name"])
 
     # 3. Ask the LLM to read the text, then check its JSON with code.
     try:
@@ -120,10 +125,14 @@ def decide(msg: Message, profile: dict, calendar: CalendarStore, extract: Extrac
     window = profile["agent_rules"].get("sane_new_time_window")
     earliest, latest = (parse_hhmm(window["start"]), parse_hhmm(window["end"])) if window else SANE_HOURS
     if not earliest <= new_time <= latest:
-        return stop(ASK, "implausible_time", f"New time {ex.new_time} is outside 7 AM-9 PM; likely a misread", **base)
+        return stop(ASK, "implausible_time", f"New time {ex.new_time} is outside {earliest:%H:%M}-{latest:%H:%M}; likely a misread", **base)
 
     # 6. Exactly one matching occurrence, or no edit.
-    matches = [o for o in calendar.occurrences_on(day) if o.category == ex.category]
+    try:
+        on_day = calendar.occurrences_on(day)
+    except Exception as err:  # e.g. Google unreachable: never guess, ask
+        return stop(ASK, "calendar_error", f"Couldn't read the calendar ({err})", **base)
+    matches = [o for o in on_day if o.category == ex.category]
     if len(matches) != 1:
         return stop(ASK, "match_count", f"{len(matches)} '{ex.category}' events on {day:%a %b %d}; need exactly one", **base)
     occ: Occurrence = matches[0]
@@ -149,11 +158,17 @@ def decide(msg: Message, profile: dict, calendar: CalendarStore, extract: Extrac
         new_start=new_start.isoformat(),
         new_end=(new_start + (occ.end - occ.start)).isoformat(),
         alert_at=(new_start - timedelta(minutes=alert_minutes)).isoformat(),
-        summary_label=f"CHANGED by {sender['name']}, was {short_time(occ.start.time())}",
+        summary_label=f"CHANGED by {sender['name']}, was {original_time(occ)}",
         event_title=occ.summary.split(" — CHANGED")[0],
         location=occ.location,
         sent_at=msg.sent_at,
     )
+
+
+def original_time(occ: Occurrence) -> str:
+    """The time before any change: a second change keeps 'was 3:15', not 'was 2:30'."""
+    earlier = re.search(r", was ([^,]+)$", occ.summary)
+    return earlier.group(1) if earlier else short_time(occ.start.time())
 
 
 def apply(decision: Decision, calendar: CalendarStore, profile: dict) -> Occurrence | None:

@@ -16,17 +16,17 @@ Every step is written to one timeline, so the demo can show why things happened.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any, Callable
 
 from .confirm import TokenStore
-from .escalation import (FIRST_CALL, NO_ANSWER, RETRY_CALL, PRESSED_1, VOICEMAIL,
-                         CALL_OUTCOMES, Ladder)
+from .escalation import FIRST_CALL, NO_ANSWER, RETRY_CALL, PRESSED_1, VOICEMAIL, CALL_OUTCOMES, Ladder
 from .extractor import ExtractorUnavailable
 from .notifier import SimulatedNotifier
 from .rules import ASK, EDIT, Decision, Message, apply, decide
-from .timeutil import parse_dt
+from .timeutil import clock_12h, parse_dt, same_phone
+
 
 
 # ---- readings without a network -------------------------------------------------
@@ -82,6 +82,7 @@ class HeadsUpAgent:
     inbox: list[InboxItem] = field(default_factory=list)
     ladders: dict[str, Ladder] = field(default_factory=dict)
     timeline: list[TimelineEntry] = field(default_factory=list)
+    paused_at: datetime | None = None
 
     # ---- setup -----------------------------------------------------------------
     def load_inbox(self, messages: list[dict]) -> None:
@@ -154,18 +155,31 @@ class HeadsUpAgent:
         self._log(item.received_at, "decision", f"{decision.action} [{decision.code}]: {decision.reason}", item.id)
 
         if decision.action == EDIT:
-            moved = apply(decision, self.calendar, self.profile)
+            try:
+                moved = apply(decision, self.calendar, self.profile)
+            except Exception as err:  # the edit failed: tell Gloria instead of losing the text
+                decision = item.decision = replace(decision, action=ASK, code="calendar_error",
+                                                   reason=f"Couldn't change the calendar ({err})")
+                self._log(item.received_at, "decision", f"{ASK} [calendar_error]: {decision.reason}", item.id)
+        if decision.action == EDIT:
             change_id = f"chg_{item.id}"
             item.change_id = change_id
             self._log(item.received_at, "calendar",
-                      f"Moved {moved.summary} to {moved.start:%a %b %d %H:%M} with a "
-                      f"{moved.alert_minutes[0]}-minute alert (this occurrence only)", change_id)
+                      f"Moved {decision.event_title} to {moved.start:%A} at {clock_12h(moved.start)}, with a "
+                      f"{moved.alert_minutes[0]}-minute alert (this day only)", change_id)
+            # A newer text about the same event replaces the older change: stop its calls and messages.
+            for old_id, old in self.ladders.items():
+                if (old.decision.event_id, old.decision.occurrence_date) == (decision.event_id, decision.occurrence_date) \
+                        and old.supersede(item.received_at, change_id):
+                    self._log(item.received_at, "info", f"Stopped the older change {old_id}; this text replaces it", old_id)
             ladder = Ladder.start(change_id, decision, self.profile, tokens=self.tokens, notifier=self.notifier)
             self.ladders[change_id] = ladder
+            for at, text in ladder.log:  # e.g. "Quiet hours: the first call waits until Thursday at 8:00 AM"
+                self._log(at, "info", text, change_id)
             self._run_ladder(ladder, item.received_at)
         elif decision.action == ASK:
             body = (f"{decision.sender or who} sent a text that might change your plans, but I wasn't sure, "
-                    f"so I didn't change your calendar: \"{item.body}\" ({decision.reason}). "
+                    f"so I didn't change your calendar: \"{item.body[:300]}\" ({decision.reason}). "
                     f"You may want to call {decision.sender or 'them'}.")
             self.notifier.question_to_gloria(item.received_at, self.profile["user"]["phone"], body)
             self._log(item.received_at, "question", "Told Gloria about the text instead of editing", item.id)
@@ -199,7 +213,7 @@ class HeadsUpAgent:
     def _ladder_for(self, change_id: str | None) -> Ladder:
         if change_id:
             return self.ladders[change_id]
-        active = [lad for lad in self.ladders.values() if lad.status not in ("confirmed", "ended_unconfirmed")]
+        active = [lad for lad in self.ladders.values() if lad.status not in ("confirmed", "ended_unconfirmed", "superseded")]
         if len(active) != 1:
             raise ValueError(f"{len(active)} active changes; say which one")
         return active[0]
@@ -208,6 +222,8 @@ class HeadsUpAgent:
     def ringing_call(self) -> tuple[str, Any] | None:
         """The call happening right now (same minute as the clock), if any."""
         for change_id, ladder in self.ladders.items():
+            if ladder.status == "superseded":
+                continue
             for s in ladder.steps:
                 if s.kind in (FIRST_CALL, RETRY_CALL) and s.status == "done" and s.done_at == self.clock:
                     return change_id, s
@@ -222,6 +238,15 @@ class HeadsUpAgent:
         if self.ladders[cid].status == "confirmed":
             return False
         step.outcome = PRESSED_1
+        # The replay already wrote down what simulated Gloria did ("no answer"); she answered after all.
+        call = f"Call {1 if step.kind == FIRST_CALL else 2} to Gloria: "
+        answered = call + "answered and pressed 1"
+        lad = self.ladders[cid]
+        lad.log[:] = [(at, answered if at == self.clock and t.startswith(call) else t) for at, t in lad.log
+                      if not (at == self.clock and t.startswith("Voicemail left"))]
+        self.timeline[:] = [replace(e, text=answered) if e.ref == cid and e.at == self.clock and e.text.startswith(call)
+                            else e for e in self.timeline
+                            if not (e.ref == cid and e.at == self.clock and e.text.startswith("Voicemail left"))]
         before = len(self.ladders[cid].log)
         self.ladders[cid].confirm(self.clock, via="press_1_on_call")
         for at, text in self.ladders[cid].log[before:]:
@@ -232,6 +257,8 @@ class HeadsUpAgent:
         """Gloria taps 'Got it' in the email. Returns confirmed / unknown / expired / already_used."""
         for cid, ladder in self.ladders.items():
             if ladder.token == token:
+                if ladder.status == "superseded":
+                    return "superseded"
                 before = len(ladder.log)
                 result = ladder.tap_link(token, self.clock)
                 for at, text in ladder.log[before:]:
@@ -240,12 +267,36 @@ class HeadsUpAgent:
         return self.tokens.redeem(token, self.clock).reason
 
     def pause(self) -> None:
+        """Gloria's switch: new texts are only logged, and calls, emails and family messages are held."""
         self.profile["consent"]["agent_paused"] = True
+        self.paused_at = self.clock
+        for cid, lad in self.ladders.items():
+            if lad.hold(self.clock):
+                self._log(self.clock, "info", "Paused: holding the remaining calls and messages for this change", cid)
         self._log(self.clock, "info", "Gloria paused Heads-Up: new texts are logged only")
 
     def resume(self) -> None:
         self.profile["consent"]["agent_paused"] = False
         self._log(self.clock, "info", "Gloria turned Heads-Up back on")
+        for cid, lad in self.ladders.items():
+            seen = len(lad.log)
+            lad.unhold(self.clock)
+            for at, text in lad.log[seen:]:
+                self._log(at, "info", text, cid)
+        # Texts from trusted contacts that arrived while paused were never acted on: tell her, don't act now.
+        trusted = self.profile["trusted_contacts"]
+        missed = []
+        for i in self.inbox:
+            if i.decision and i.decision.code == "paused" and (self.paused_at is None or i.received_at >= self.paused_at):
+                contact = next((c for c in trusted if same_phone(c["phone"], i.from_phone)), None)
+                if contact:
+                    missed.append((contact["name"], i))
+        if missed:
+            lines = "; ".join(f'{name}: "{i.body[:200]}"' for name, i in missed)
+            self.notifier.question_to_gloria(self.clock, self.profile["user"]["phone"],
+                                             f"While Heads-Up was paused you got {len(missed)} family text(s) "
+                                             f"that I didn't act on: {lines}")
+            self._log(self.clock, "question", f"Told Gloria about {len(missed)} text(s) from while it was paused")
 
     # ---- what the UI reads -----------------------------------------------------------
     def snapshot(self, days: list[date] | None = None) -> dict:
@@ -276,6 +327,8 @@ class HeadsUpAgent:
             } for o in self.calendar.occurrences_on(d)] for d in days},
             "changes": [{
                 "change_id": cid, "status": lad.status, "confirmed_at": iso(lad.confirmed_at),
+                "sender": lad.decision.sender, "event_title": lad.decision.event_title,
+                "family_opted_in": bool(lad.sender.get("escalation_opt_in")),
                 "confirmed_via": lad.confirmed_via, "link": self.tokens.link(lad.token),
                 "steps": [{"at": iso(s.at), "kind": s.kind, "status": s.status, "outcome": s.outcome}
                           for s in lad.steps],

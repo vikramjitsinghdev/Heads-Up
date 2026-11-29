@@ -5,6 +5,7 @@ Heads-Up Work Plan.md
 # Google OAuth secrets (never commit)
 credentials.json
 token.json
+token_gmail.json
 
 # Python
 __pycache__/
@@ -15,3 +16,6 @@ venv/
 
 # Streamlit secrets (never commit)
 .streamlit/secrets.toml
+
+# Files moved aside for deletion
+_to_delete/

@@ -85,6 +85,28 @@ For texts from family members Gloria has approved (in a simulated inbox), Heads-
 - 💊 **Deadline reminders.** For example, the pharmacy's "3rd reminder" to pick up a prescription by Fri Oct 23, which her own undated reminder would never catch.
 - 📦 **Suspicious-text flags.** For example, a fake "Canada Post" text asking for a $1.99 fee. Heads-Up suggests checking with the official source and never calls a message a scam outright.
 
+## Pitch vs. what was built
+
+The pitch was approved, then two things changed during the build. Both are deliberate.
+
+| | Pitch said | Built | Why |
+|---|---|---|---|
+| Main way to reach Gloria | Calendar alert, with email as backup | **Phone call** (press 1), with the large-print email as the written record and the calendar alert still on her lock screen | Reviewer feedback: she prefers calls and checks her phone about twice a day, so an email could go unseen just like the text did |
+| AI model | Llama 3.3 70B on Groq | **GPT-OSS 120B** on Groq, Gemini 2.5 Flash as backup | Groq shut down Llama 3.3 70B in Aug 2026 and named GPT-OSS 120B as the replacement |
+
+Everything else (trusted senders only, one occurrence at a time, unclear means ask, the "won't do" list, consent and pause) is as pitched.
+
+## What's real and what's simulated
+
+| Part | In this prototype | Why |
+|---|---|---|
+| Gloria, her family and her texts | **Simulated** sample data rebuilt from the persona screenshots | She's a fictional persona, and iPhone apps can't read SMS |
+| The clock | **Simulated**, so a whole Thursday replays in seconds | The incident spans 17 hours |
+| Reading the texts | **Real** LLM (Groq) when live mode is on; saved readings offline | |
+| Calendar edits | **Real** on a Google test account when Google mode is on; in memory otherwise | |
+| Large-print email and family message | **Real** Gmail when email mode is on, sent **only** to one test inbox you choose; simulated otherwise | Never emails a real person |
+| Phone calls | **Simulated** call screen with a Press 1 button | A real call needs a paid phone service (Twilio), out of scope |
+
 ## What Heads-Up will never do
 
 A focused agent beats one that tries to do everything. Heads-Up will **not**:
@@ -194,7 +216,7 @@ AI Agent Dev/
 │   ├── extractor.py       # The only LLM call: Groq (GPT-OSS 120B) → Gemini backup
 │   ├── escalation.py      # Call-first ladder: when to call, retry, email, ask family
 │   ├── confirm.py         # One-time, expiring "Got it" links
-│   ├── notifier.py        # Simulated outbox for calls, emails and family messages
+│   ├── notifier.py        # Outbox for calls, emails and family messages; Gmail sender (test inbox only)
 │   ├── extraction.py      # The JSON form the LLM fills in, and its validator
 │   ├── dates.py           # "tomorrow", "Thursday", "Oct 23" → a date, or "unclear"
 │   ├── calendar_store.py  # In-memory calendar (Google Calendar shape), one-occurrence edits
@@ -213,13 +235,13 @@ AI Agent Dev/
 │   ├── test_escalation.py # Ladder timings, both Thursday replays, links, edge cases
 │   ├── test_google_calendar.py # Google adapter against a fake Google service
 │   ├── test_agent.py      # Orchestrator end to end, both Thursday scenarios
+│   ├── test_notifier.py   # Gmail sender against a fake Gmail: test inbox only, no resends, cap
 │   └── fixtures/gold_extractions.json
-├── setup_google.py        # First sign-in test (superseded by scripts/seed_calendar.py)
 ├── requirements.txt
 └── README.md
 ```
 
-Gmail and a real Twilio call are stretch goals; `notifier.py` is where they plug in.
+A real Twilio call is a stretch goal; `notifier.py` is where it plugs in, next to the Gmail sender.
 
 ## Getting started
 
@@ -238,6 +260,8 @@ GROQ_API_KEY=your_groq_key
 GEMINI_API_KEY=your_gemini_key   # optional backup
 # GROQ_MODEL=openai/gpt-oss-120b   # optional override
 # GEMINI_MODEL=gemini-2.5-flash    # optional override
+HEADS_UP_TEST_INBOX=you.test@gmail.com   # optional: the ONLY address that may get real emails
+# HEADS_UP_PASSWORD=...                  # optional: ask for a password before showing the app
 ```
 
 Then add your Google OAuth `credentials.json` for a **test** Google account (see the [Calendar](https://developers.google.com/workspace/calendar/api/quickstart/python) and [Gmail](https://developers.google.com/workspace/gmail/api/quickstart/python) quickstarts), and run:
@@ -248,6 +272,7 @@ python scripts/eval_llm.py      # real LLM on all 22 texts (needs GROQ_API_KEY)
 python app.py                   # replay Wed night to Thu afternoon in the terminal (offline)
 python app.py --press-1         # same, but Gloria answers the 8 AM call and presses 1
 python app.py --live --google   # real LLM + the TEST Google Calendar
+python app.py --gmail           # also send the emails for real, to HEADS_UP_TEST_INBOX only
 streamlit run ui.py             # the demo UI
 ```
 
@@ -262,6 +287,16 @@ python scripts/try_google_edit.py --reset  # put Thursday back to 3:15 for the n
 ```
 The first run opens a browser to sign in as the Gloria test account.
 
+**Real emails (test inbox only).** Enable the Gmail API for the same Google Cloud project, set `HEADS_UP_TEST_INBOX` in `.env`, then run `python app.py --gmail` or turn on **Send the emails for real** under **⚙ Demo setup** in the app. The first run asks you to sign in again for a separate, **send-only** Gmail permission (saved in `token_gmail.json`, git-ignored), so calendar mode never holds email rights. Guardrails: every real email goes to the test inbox only, with `[Heads-Up test]` in the subject and the intended recipient in the footer; restarting the replay never sends the same email twice; at most 20 real emails per run of the app; if Gmail fails, the replay carries on and the app shows why.
+
+## Putting the demo online (Streamlit Community Cloud)
+
+1. Push the repo to GitHub (secrets are git-ignored: `.env`, `credentials.json`, `token*.json`, `.streamlit/secrets.toml`).
+2. On [share.streamlit.io](https://share.streamlit.io), create an app from the repo with `ui.py` as the main file.
+3. In the app's **Settings > Secrets**, paste the contents of `.streamlit/secrets.toml.example` with your own values. Set at least `HEADS_UP_PASSWORD`.
+
+What a hosted copy can do: the full offline replay, the test set, and, if you add `GROQ_API_KEY`, the live AI (at most 20 new texts per visitor). What it can't do: touch the Google test accounts. The Google Calendar and email switches only appear when `credentials.json` is present, which only happens on your laptop.
+
 ## Roadmap
 
 - [x] Persona analysis (Gloria Benoit)
@@ -273,7 +308,9 @@ The first run opens a browser to sign in as the Gloria test account.
 - [x] Live LLM eval: 0 edits when unclear, 0 from unknown senders in every run (latest numbers in `results/llm_eval.json`)
 - [x] Call ladder: escalation and confirmation (press 1 / "Got it")
 - [x] Google Calendar adapter (test account): one occurrence at a time, never the series
-- [ ] *Stretch:* real Gmail email and Twilio call
+- [x] Real Gmail email to a test inbox (opt-in, send-only permission)
+- [x] Hardened against hostile input; ready to host on Streamlit Community Cloud with a password
+- [ ] *Stretch:* real Twilio call
 - [x] Backend orchestrator (`HeadsUpAgent`, `app.py`) with a terminal replay
 - [x] Streamlit demo with simulated-clock replay (accessible: large print, 7:1 contrast, 64 px buttons in Gloria's view)
 - [ ] Showcase video
@@ -304,6 +341,24 @@ The first run opens a browser to sign in as the Gloria test account.
 - Demo UI forced to a light theme (`.streamlit/config.toml`) so form fields and expanders stay readable when the browser is in dark mode.
 - `tests/` is tracked again so reviewers can run the test set.
 - 102 offline tests passing.
+
+**Nov 28, 2026: review, hardening and real email**
+- Code review and a whole-repo audit found and fixed: an impossible date ("Feb 30") crashing the agent; a second text about the same pickup leaving the first change's calls running (Gloria heard two times); the retry call landing in quiet hours (a call at 10:59 PM); the test-text form showing a traceback on errors; "Jan 5" sent in December pointing to the past; and a hardcoded 7 AM-9 PM message.
+- Tested as a hostile user and fixed: pausing didn't stop calls already scheduled; texts that arrived while paused were silently lost (she's now told when she resumes); scam links were clickable in the dashboard; a blank line in a text could inject formatting; `</TEXT>` slipped past the prompt fence; Michelle's number in another format (`+1 902-555-0123`) was treated as a stranger; huge texts went to the AI; malformed AI replies were mislabelled. Fuzzing: 20,000 broken AI replies and 30,000 random date phrases, no crashes.
+- Removed `setup_google.py` (replaced by `seed_calendar.py`; it also set Noah's pickup to the wrong time). Narrowed the calendar sign-in to calendar only.
+- Added real Gmail sending to a single test inbox, and made the app safe to host: optional password, live AI capped per visitor, Google switches hidden when hosted.
+- 135 offline tests passing.
+
+**Nov 28, 2026 (evening): second review**
+- An outside review found 11 issues; all were reproduced before fixing. Fixed: a sender who never opted in (Ray) was still asked to call Gloria and told when she confirmed; a calendar error dropped the text silently (it now asks Gloria); pausing cancelled calls for good (it now holds them, and turning Heads-Up back on reschedules them from that moment, so nothing fires twice); the "while paused" message listed strangers as family and missed trusted texts sent without a name; pressing 1 by hand left "no answer" in the timeline; the quiet-hours note never reached the timeline; the app showed only Thursday and had Michelle and Ava written into its messages; "Oct 22nd" and "October 22, 2026" weren't understood; a second change overwrote "was 3:15"; Google's series check ran after the edit (it now checks first).
+- Also: stranger texts no longer count toward the live-AI limit, friendlier wording for every decision code, and the changed-event text is back above 7:1 contrast.
+- 149 offline tests passing.
+
+**Nov 28, 2026 (late): simpler demo screen**
+- Rebuilt the Streamlit screen around three tabs: **Demo** (calendar and one "What happened" feed on the left, Gloria's phone as lock-screen cards on the right), **Without Heads-Up, and consent**, and **Try it** (send a test text, plus the 22-text results). The sidebar is gone: the clock, **Next event**, **Run to 4 PM**, **↻ Reset**, Gloria's **Heads-Up on** switch and a **⚙ Demo setup** menu sit in one top bar.
+- Gloria's phone shows only what needs her: the ringing call with **Press 1**, then status, alert and email cards (the full email one click away). **Got it** only appears when there's something to confirm and no call is ringing. Family messages appear only once one is sent. Quick toasts confirm button presses; lasting status stays on screen in words.
+- Each text in the feed shows its decision in one line, with the step-by-step log one click away. Earlier texts (the pharmacy and the scam) are in a collapsed list.
+- Feed times are now written as "2:30 PM", not "14:30". Checked in a real browser and headlessly.
 
 ## Privacy note
 

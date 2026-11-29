@@ -86,6 +86,10 @@ class GoogleCalendarStore:
             "summary": summary,
             "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": alert_minutes}]},
         }
+        # Look before editing: the target must be one occurrence, never a series.
+        target = self.service.events().get(calendarId=self.calendar_id, eventId=occ.event_id).execute()
+        if target.get("recurrence"):
+            raise RuntimeError("Refusing to edit: that is a whole series, not one occurrence")
         updated = self.service.events().patch(
             calendarId=self.calendar_id, eventId=occ.event_id, body=body).execute()
         if updated.get("recurrence"):

@@ -182,6 +182,16 @@ def test_quiet_hours_boundaries(sent, first, profile):
     assert times(steps, FIRST_CALL) == first
 
 
+@pytest.mark.parametrize("sent,retry", [
+    ("2026-10-21T18:59:00-03:00", "2026-10-21T20:59:00-03:00"),  # retry just before quiet hours
+    ("2026-10-21T19:00:00-03:00", "2026-10-22T08:00:00-03:00"),  # would be 9 PM: wait for 8 AM
+    ("2026-10-21T20:59:00-03:00", "2026-10-22T08:00:00-03:00"),  # would be 10:59 PM: wait for 8 AM
+])
+def test_retry_call_never_in_quiet_hours(sent, retry, profile):
+    steps = plan_ladder(fake_decision(sent, "2026-10-22T14:30:00-03:00"), profile)
+    assert times(steps, RETRY_CALL) == retry
+
+
 def test_urgent_change_at_night_calls_now(profile):
     # 11 PM text about an 8:30 AM pickup: waiting until 8 AM would leave 30 min, so call now.
     steps = plan_ladder(fake_decision("2026-10-21T23:00:00-03:00", "2026-10-22T08:30:00-03:00"), profile)

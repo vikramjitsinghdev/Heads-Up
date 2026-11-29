@@ -20,10 +20,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.request
 from typing import Any, Callable
 
 from .extraction import CATEGORIES, SCHEMA_DESCRIPTION
+from .timeutil import same_phone
 
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"  # replaces llama-3.3-70b-versatile (shut down Aug 2026)
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
@@ -104,7 +106,7 @@ def load_env(path: str = ".env") -> None:
 
 def user_prompt(body: str, sender_name: str, relationship: str) -> str:
     # Escape the closing tag so a text can't break out of its data block.
-    safe = body.replace("</text>", "</ text>")
+    safe = re.sub(r"<\s*/\s*text\s*>", "</ text>", body, flags=re.IGNORECASE)
     return f"Sender: {sender_name} (Gloria's {relationship})\n<text>\n{safe}\n</text>"
 
 
@@ -221,7 +223,8 @@ class LLMExtractor:
         return cls(profile, providers)
 
     def __call__(self, msg) -> dict:
-        contact = self.contacts.get(msg.from_phone, {"name": "Unknown", "relationship": "contact"})
+        contact = next((c for p, c in self.contacts.items() if same_phone(p, msg.from_phone)),
+                       {"name": "Unknown", "relationship": "contact"})
         user = user_prompt(msg.body, contact["name"], contact.get("relationship", "contact"))
         self.last_errors = []
         for provider in self.providers:

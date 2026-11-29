@@ -71,9 +71,9 @@ def validate(raw: object) -> Extraction:
     for key in ("new_time", "old_time"):
         if opt_str(key) is not None and not HHMM.match(opt_str(key)):
             raise ExtractionError(f"{key} must be HH:MM (24h)")
-    if raw["scope"] not in SCOPES:
+    if not isinstance(raw["scope"], str) or raw["scope"] not in SCOPES:
         raise ExtractionError("scope must be one_occurrence or all_occurrences")
-    if raw["confidence"] not in CONFIDENCE:
+    if not isinstance(raw["confidence"], str) or raw["confidence"] not in CONFIDENCE:
         raise ExtractionError("confidence must be high or low")
     count = raw["change_count"]
     if not isinstance(count, int) or isinstance(count, bool) or count < 0:

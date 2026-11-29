@@ -15,20 +15,21 @@ Timing rules (all from agent_rules.contact_plan in gloria_profile.json):
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from typing import Callable
 
 from .confirm import TokenStore
 from .notifier import SimulatedNotifier
 from .rules import EDIT, Decision
-from .timeutil import local_dt, parse_dt, parse_hhmm, short_time
+from .timeutil import clock_12h, local_dt, parse_dt, parse_hhmm, short_time
 
 # Step kinds, in the order they run when they share a time.
 FIRST_CALL, RECORD_EMAIL, RETRY_CALL = "first_call", "record_email", "retry_call"
 FAMILY_REQUEST, CALENDAR_ALERT, EVENT_START = "family_request", "calendar_alert", "event_start"
 ORDER = [FIRST_CALL, RECORD_EMAIL, RETRY_CALL, FAMILY_REQUEST, CALENDAR_ALERT, EVENT_START]
 CANCEL_ON_CONFIRM = {RETRY_CALL, FAMILY_REQUEST}
+OUTREACH = {FIRST_CALL, RECORD_EMAIL, RETRY_CALL, FAMILY_REQUEST}  # what Gloria's pause holds back
 
 # Call outcomes. Only PRESSED_1 confirms.
 PRESSED_1, NO_ANSWER, VOICEMAIL = "answered_pressed_1", "no_answer", "voicemail"
@@ -58,10 +59,17 @@ def next_end_of_quiet(t: datetime, quiet: dict) -> datetime:
     return local_dt(day, end)
 
 
+def family_opted_in(profile: dict, sender_name: str) -> bool:
+    """Only a sender who agreed to it is ever asked to call Gloria or told she confirmed."""
+    sender = next((c for c in profile["trusted_contacts"] if c["name"] == sender_name), {})
+    return bool(sender.get("escalation_opt_in"))
+
+
 def plan_ladder(decision: Decision, profile: dict) -> list[Step]:
     if decision.action != EDIT:
         raise ValueError("Only edit decisions get a contact ladder")
     plan = profile["agent_rules"]["contact_plan"]
+    ask_family = family_opted_in(profile, decision.sender)
     alert_minutes = profile["agent_rules"]["alert_minutes_before"]
     sent = parse_dt(decision.sent_at)
     event = parse_dt(decision.new_start)
@@ -74,14 +82,19 @@ def plan_ladder(decision: Decision, profile: dict) -> list[Step]:
 
     family = max(event - timedelta(minutes=plan["family_request_minutes_before_event"]), first)
     retry = first + timedelta(minutes=plan["retry_call_after_minutes"])
-    if plan.get("retry_only_if_before_family_request", True) and retry >= family:
+    if in_quiet_hours(retry, plan["quiet_hours"]):  # never retry at night; wait for the morning
+        retry = next_end_of_quiet(retry, plan["quiet_hours"])
+    # Without a family request, the retry only has to come before the event itself.
+    last_retry = family if ask_family else event
+    if plan.get("retry_only_if_before_family_request", True) and retry >= last_retry:
         retry = None
 
     steps = [Step(first, FIRST_CALL), Step(first, RECORD_EMAIL)]
     if retry:
         steps.append(Step(retry, RETRY_CALL))
+    if ask_family:
+        steps.append(Step(family, FAMILY_REQUEST))
     steps += [
-        Step(family, FAMILY_REQUEST),
         Step(event - timedelta(minutes=alert_minutes), CALENDAR_ALERT),
         Step(event, EVENT_START),
     ]
@@ -108,7 +121,7 @@ class Ladder:
     tokens: TokenStore
     notifier: SimulatedNotifier
     token: str = ""
-    status: str = "waiting"        # waiting | confirmed | family_asked | ended_unconfirmed
+    status: str = "waiting"        # waiting | confirmed | family_asked | ended_unconfirmed | superseded
     confirmed_at: datetime | None = None
     confirmed_via: str | None = None
     log: list[tuple[datetime, str]] = field(default_factory=list)
@@ -123,7 +136,7 @@ class Ladder:
         first = ladder.steps[0]
         if first.at > parse_dt(decision.sent_at):
             ladder._note(parse_dt(decision.sent_at),
-                         f"Quiet hours: first call scheduled for {first.at:%a %H:%M}")
+                         f"Quiet hours: the first call waits until {first.at:%A} at {clock_12h(first.at)}")
         return ladder
 
     # ---- wording -------------------------------------------------------------
@@ -158,7 +171,8 @@ class Ladder:
                 f"Your calendar is updated, and your phone will remind you at "
                 f"{short_time(parse_dt(d.alert_at).time())}.\n\n"
                 "We also called you about this. If you already pressed 1 on the call, you're all set. "
-                f"Otherwise, please tap the button so {d.sender} knows you got it.")
+                + (f"Otherwise, please tap the button so {d.sender} knows you got it."
+                   if self.sender.get("escalation_opt_in") else "Otherwise, please tap the button to confirm."))
 
     def _who(self) -> str:
         return "Your mom" if self.sender.get("relationship") in {"daughter", "son"} else "Gloria"
@@ -218,9 +232,56 @@ class Ladder:
                 self.status = "ended_unconfirmed"
             self._note(at, "Event starts; the 'Got it' link expires")
 
+    def supersede(self, at: datetime, by: str) -> bool:
+        """A newer change to the same event replaces this one: cancel every pending step."""
+        if self.status in ("superseded", "ended_unconfirmed"):
+            return False
+        self.status = "superseded"
+        for step in self.steps:
+            if step.status == "pending":
+                step.status = "cancelled"
+        self._note(at, f"Replaced by a newer change ({by}); remaining steps cancelled")
+        return True
+
+    def hold(self, at: datetime) -> bool:
+        """Gloria paused Heads-Up: hold back calls, emails and family messages (not cancel them)."""
+        held = [s for s in self.steps if s.status == "pending" and s.kind in OUTREACH]
+        for s in held:
+            s.status = "held"
+        if held:
+            self._note(at, "Paused: holding the remaining calls and messages")
+        return bool(held)
+
+    def unhold(self, at: datetime) -> bool:
+        """Gloria turned Heads-Up back on: reschedule held steps from now, as if the text just arrived.
+        Nothing that should have happened during the pause fires all at once."""
+        held = [s for s in self.steps if s.status == "held"]
+        if not held:
+            return False
+        event = parse_dt(self.decision.new_start)
+        if self.status not in ("waiting", "family_asked") or at >= event:
+            for s in held:
+                s.status = "cancelled"
+            return False
+        fresh = {s.kind: s.at for s in plan_ladder(replace(self.decision, sent_at=at.isoformat()), self.profile)}
+        held_kinds = {s.kind for s in held}
+        for s in held:
+            if s.kind == RETRY_CALL and FIRST_CALL not in held_kinds:
+                s.at = fresh[FIRST_CALL]    # she was already called once: call again at the first chance
+            elif s.kind in fresh:
+                s.at = fresh[s.kind]
+            else:                           # e.g. no time left for a retry before the event
+                s.status = "cancelled"
+                continue
+            s.status = "pending"
+        self.steps.sort(key=Step.sort_key)
+        nxt = self.next_step()
+        self._note(at, f"Back on: next step {nxt.kind.replace('_', ' ')} at {nxt.at:%a %H:%M}" if nxt else "Back on")
+        return True
+
     def confirm(self, at: datetime, via: str) -> bool:
         """Gloria confirmed. Cancels the retry call and family request. Idempotent."""
-        if self.status == "confirmed":
+        if self.status in ("confirmed", "superseded"):
             return False
         self.status, self.confirmed_at, self.confirmed_via = "confirmed", at, via
         self._note(at, f"Gloria confirmed ({via.replace('_', ' ')})")
@@ -237,8 +298,9 @@ class Ladder:
             what = f"the {when} pickup for {title[len('pick up '):]} {day_word(new, at)}"
         else:
             what = f"{lower_first(title)} at {when} {day_word(new, at)}"
-        # The family only learns that this one change was confirmed.
-        self.notifier.family_message(at, self.sender["phone"], f"{self._who()} confirmed {what}.")
+        # The family only learns that this one change was confirmed, and only if they opted in.
+        if self.sender.get("escalation_opt_in"):
+            self.notifier.family_message(at, self.sender["phone"], f"{self._who()} confirmed {what}.")
         return True
 
     def tap_link(self, token: str, now: datetime) -> str:

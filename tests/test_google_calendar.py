@@ -38,7 +38,7 @@ class FakeEvents:
 
     def get(self, calendarId, eventId):
         self.calls.append(("get", eventId))
-        return _Call(lambda: self.masters[eventId])
+        return _Call(lambda: dict(self.masters.get(eventId) or self.items[eventId]))
 
     def patch(self, calendarId, eventId, body):
         self.calls.append(("patch", eventId, body))
@@ -141,6 +141,7 @@ def test_refuses_if_google_reports_a_series_edit(profile):
     svc.events().items[occ.event_id]["recurrence"] = ["RRULE:FREQ=WEEKLY"]   # simulate the wrong target
     with pytest.raises(RuntimeError):
         store.move_occurrence(occ, parse_dt("2026-10-22T14:30:00-03:00"), "x", 30)
+    assert not [c for c in svc.events().calls if c[0] == "patch"]   # refused before touching Google
 
 
 def _load_script(name):

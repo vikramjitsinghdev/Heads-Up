@@ -44,13 +44,23 @@ def resolve(phrase: str | None, sent: datetime) -> date:
             raise UnclearDate("weekday named is today; could mean today or next week")
         return today + timedelta(days=ahead)
 
-    # "Oct 22", "october 22", "22 oct"; also "Fri Oct 23"
-    words = [w for w in words if w not in WEEKDAY_NAMES]
-    if len(words) == 2:
-        for m, d in (words, words[::-1]):
-            if m[:3] in MONTHS and d.isdigit():
-                return date(today.year, MONTHS[m[:3]], int(d))
-    if len(words) == 1 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", words[0]):
-        return date.fromisoformat(words[0])
+    # "Oct 22", "october 22nd", "22 oct", "October 22, 2026"; also "Fri Oct 23"
+    words = [re.sub(r"^(\d{1,2})(st|nd|rd|th)$", r"\1", w) for w in words if w not in WEEKDAY_NAMES]
+    year = None
+    if len(words) == 3 and words[2] in (str(today.year), str(today.year + 1)):
+        year, words = int(words[2]), words[:2]
+    try:
+        if len(words) == 2:
+            for m, d in (words, words[::-1]):
+                if m[:3] in MONTHS and d.isdigit():
+                    day = date(year or today.year, MONTHS[m[:3]], int(d))
+                    # "Jan 5" sent in late December means next January, not last.
+                    if year is None and (today - day).days > 180:
+                        day = day.replace(year=today.year + 1)
+                    return day
+        if len(words) == 1 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", words[0]):
+            return date.fromisoformat(words[0])
+    except ValueError:  # "Feb 30", "Oct 32": not a real day
+        raise UnclearDate(f"{phrase!r} is not a real date") from None
 
     raise UnclearDate(f"can't pin down a date from {phrase!r}")

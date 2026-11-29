@@ -140,6 +140,11 @@ def at(s):
     ("today", "2026-10-22T13:30:00-03:00", date(2026, 10, 22)),
     ("Oct 23", "2026-10-20T11:30:00-03:00", date(2026, 10, 23)),
     ("Fri Oct 23", "2026-10-20T11:30:00-03:00", date(2026, 10, 23)),
+    ("Jan 5", "2026-12-30T10:00:00-04:00", date(2027, 1, 5)),        # year rollover
+    ("Oct 20", "2026-10-21T10:00:00-03:00", date(2026, 10, 20)),     # yesterday stays in the past
+    ("Oct 22nd", "2026-10-20T11:30:00-03:00", date(2026, 10, 22)),
+    ("Thursday, October 22nd", "2026-10-20T11:30:00-03:00", date(2026, 10, 22)),
+    ("October 22, 2026", "2026-10-20T11:30:00-03:00", date(2026, 10, 22)),
 ])
 def test_dates_resolve(phrase, sent, want):
     assert dates.resolve(phrase, at(sent)) == want
@@ -152,6 +157,10 @@ def test_dates_resolve(phrase, sent, want):
     ("next Thursday", "2026-10-19T09:00:00-03:00"),
     ("one day next week", "2026-10-19T20:00:00-03:00"),
     (None, "2026-10-19T20:00:00-03:00"),
+    ("Feb 30", "2026-10-19T20:00:00-03:00"),     # not a real day: unclear, not a crash
+    ("Oct 32", "2026-10-19T20:00:00-03:00"),
+    ("2026-02-30", "2026-10-19T20:00:00-03:00"),
+    ("Oct 22 2019", "2026-10-19T20:00:00-03:00"),  # a year that isn't this one or next: ask
 ])
 def test_dates_unclear(phrase, sent):
     with pytest.raises(dates.UnclearDate):
@@ -177,3 +186,29 @@ def test_schema_rejects_missing_field():
     del raw["scope"]
     with pytest.raises(ExtractionError):
         validate(raw)
+
+
+# --- Hostile input -----------------------------------------------------------
+
+@pytest.mark.parametrize("phone", ["+1 902-555-0123", "19025550123", "(902) 555-0123", "+19025550123 "])
+def test_trusted_number_in_other_formats_still_matches(phone, profile, calendar):
+    msg = Message("x", phone, T01["sent_at"], T01["body"])
+    assert decide(msg, profile, calendar, lambda m: GOLD["T01"]).action == EDIT
+
+
+def test_lookalike_number_is_still_unknown(profile, calendar):
+    msg = Message("x", "+19025550124", T01["sent_at"], T01["body"])
+    assert decide(msg, profile, calendar, lambda m: GOLD["T01"]).code == "unknown_sender"
+
+
+def test_huge_text_never_reaches_the_llm(profile, calendar):
+    def boom(m):
+        raise AssertionError("LLM must not be called")
+    msg = Message("x", "+19025550123", T01["sent_at"], "a" * 5000)
+    assert decide(msg, profile, calendar, boom).code == "too_long"
+
+
+@pytest.mark.parametrize("field,value", [("scope", ["x"]), ("confidence", {}), ("scope", 1)])
+def test_validate_rejects_wrong_types_cleanly(field, value):
+    with pytest.raises(ExtractionError):
+        validate(dict(GOLD["T01"], **{field: value}))

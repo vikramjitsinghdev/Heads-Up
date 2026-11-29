@@ -13,6 +13,7 @@ From the terminal you can replay Thursday without any UI:
     python app.py --press-1          # Gloria answers the 8 AM call and presses 1
     python app.py --live             # read texts with the real LLM (Groq)
     python app.py --google           # use the TEST Google Calendar (run try_google_edit.py --reset first)
+    python app.py --gmail            # also send the emails for real, to HEADS_UP_TEST_INBOX only
     python app.py --json out.json    # also save the final snapshot for the frontend
 """
 from __future__ import annotations
@@ -38,7 +39,7 @@ SCENARIOS = {
 
 
 def build_agent(scenario: str = "no_answer", live: bool = False, google: bool = False,
-                start: str | None = None) -> HeadsUpAgent:
+                gmail: bool = False, start: str | None = None) -> HeadsUpAgent:
     """Fresh agent with Gloria's profile, calendar and replay inbox, clock at the replay start."""
     profile = load_sample("gloria_profile.json")
     inbox = load_sample("sms_inbox_replay.json")
@@ -57,6 +58,11 @@ def build_agent(scenario: str = "no_answer", live: bool = False, google: bool = 
         extractor = OfflineExtractor(load_sample("offline_readings.json")["readings"])
 
     agent = HeadsUpAgent(profile, calendar, extractor, clock=parse_dt(profile["consent"]["opted_in_at"]))
+    if gmail:
+        from heads_up.extractor import load_env
+        from heads_up.notifier import GmailNotifier
+        load_env(str(ROOT / ".env"))
+        agent.notifier = GmailNotifier.from_env(profile)
     agent.set_call_policy(**SCENARIOS[scenario])
     agent.load_inbox(inbox["messages"])
     # Texts from before the replay window (Mon-Wed afternoon) are handled straight away.
@@ -69,10 +75,14 @@ def run_cli() -> None:
     parser.add_argument("--press-1", action="store_true", help="Gloria answers the 8 AM call and presses 1")
     parser.add_argument("--live", action="store_true", help="read texts with the real LLM")
     parser.add_argument("--google", action="store_true", help="use the TEST Google Calendar")
+    parser.add_argument("--gmail", action="store_true", help="send the emails for real, to HEADS_UP_TEST_INBOX only")
     parser.add_argument("--json", metavar="FILE", help="save the final snapshot as JSON")
     args = parser.parse_args()
+    # Windows consoles and redirected output default to cp1252, which can't print the 🍪 in a sample text.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-    agent = build_agent("press_1" if args.press_1 else "no_answer", live=args.live, google=args.google)
+    agent = build_agent("press_1" if args.press_1 else "no_answer", live=args.live, google=args.google,
+                        gmail=args.gmail)
     end = parse_dt(load_sample("sms_inbox_replay.json")["_meta"]["replay_window"]["end"])
     agent.advance_to(end)
 
@@ -92,6 +102,12 @@ def run_cli() -> None:
         print(f"  {o.start:%H:%M}-{o.end:%H:%M}  {o.summary} ({alert})")
     for cid, lad in agent.ladders.items():
         print(f"\n{cid}: {lad.status}" + (f" via {lad.confirmed_via}" if lad.confirmed_via else ""))
+
+    if args.gmail:
+        print("\nReal emails:")
+        for o in agent.notifier.outbox:
+            if "gmail" in o.meta:
+                print(f"  {o.at:%a %H:%M}  {o.channel:<14} {o.meta['gmail']}")
 
     if args.json:
         Path(args.json).write_text(agent.snapshot_json(), encoding="utf-8")
