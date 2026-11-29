@@ -259,8 +259,8 @@ A real Twilio call is a stretch goal; `notifier.py` is where it plugs in, next t
 ## Getting started
 
 ```bash
-git clone https://github.com/vikramjitsinghdev/SideKick.git
-cd SideKick
+git clone https://github.com/vikramjitsinghdev/Heads-Up.git
+cd Heads-Up
 python -m venv venv
 venv\Scripts\activate          # Windows (macOS/Linux: source venv/bin/activate)
 pip install -r requirements.txt
